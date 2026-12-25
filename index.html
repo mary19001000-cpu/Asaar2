@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1e1b18">
+    <title>راصد الآثار السورية | المستكشف التاريخي الذكي</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root {
+            --bg-dark: #1e1b18;
+            --gold: #d4af37;
+            --gold-light: #f3e5ab;
+            --card-bg: rgba(30, 27, 24, 0.96);
+            --text-main: #f5f5f0;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body { background: var(--bg-dark); color: var(--text-main); overflow: hidden; height: 100dvh; width: 100vw; }
+        #map { height: 100%; width: 100%; z-index: 1; }
+
+        .header-bar {
+            position: absolute; top: 12px; left: 12px; right: 12px; z-index: 1000;
+            background: var(--card-bg); border: 1px solid var(--gold);
+            border-radius: 14px; padding: 10px 16px;
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.6);
+        }
+        .header-title h1 { font-size: 1.05rem; color: var(--gold); }
+        .header-title p { font-size: 0.72rem; color: #ccc; }
+        .header-actions { display: flex; gap: 8px; }
+        .btn-icon {
+            background: #2c2620; border: 1px solid var(--gold); color: var(--gold);
+            padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 0.8rem; font-weight: bold;
+        }
+        .btn-icon:active { transform: scale(0.95); }
+
+        .info-drawer {
+            position: absolute; bottom: 0; left: 0; right: 0; z-index: 1001;
+            background: var(--card-bg); border-top: 2px solid var(--gold);
+            border-radius: 22px 22px 0 0; padding: 18px 20px 24px;
+            max-height: 75dvh; overflow-y: auto;
+            transform: translateY(100%); transition: transform 0.35s ease;
+            box-shadow: 0 -10px 30px rgba(0,0,0,0.8);
+        }
+        .info-drawer.open { transform: translateY(0); }
+        .drawer-header {
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.3); padding-bottom: 10px; margin-bottom: 12px;
+        }
+        .drawer-header h2 { color: var(--gold); font-size: 1.15rem; }
+        .close-btn { background: none; border: none; color: #aaa; font-size: 1.5rem; cursor: pointer; }
+        
+        .coords-badge {
+            display: inline-block; background: rgba(212, 175, 55, 0.15);
+            color: var(--gold-light); padding: 4px 10px; border-radius: 20px;
+            font-size: 0.78rem; margin-bottom: 12px; border: 1px solid rgba(212, 175, 55, 0.4);
+        }
+        .content-box { line-height: 1.75; font-size: 0.92rem; color: #eae6df; }
+        .content-box h3, .content-box strong { color: var(--gold); }
+        .tag {
+            display: inline-block; background: #3a3126; color: var(--gold);
+            padding: 3px 10px; border-radius: 6px; font-size: 0.75rem; margin-left: 6px; margin-bottom: 6px;
+        }
+
+        .modal {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+            z-index: 2000; justify-content: center; align-items: center; padding: 20px;
+        }
+        .modal.show { display: flex; }
+        .modal-content {
+            background: #24201c; border: 1px solid var(--gold); border-radius: 16px;
+            padding: 20px; width: 100%; max-width: 400px;
+        }
+        .modal-content h3 { color: var(--gold); margin-bottom: 10px; }
+        .modal-content input {
+            width: 100%; padding: 10px; margin: 10px 0; border-radius: 8px;
+            border: 1px solid #555; background: #141210; color: #fff; direction: ltr;
+        }
+        .btn-save {
+            width: 100%; padding: 10px; background: var(--gold); color: #1e1b18;
+            border: none; border-radius: 8px; font-weight: bold; cursor: pointer;
+        }
+        .loader {
+            border: 3px solid #333; border-top: 3px solid var(--gold);
+            border-radius: 50%; width: 28px; height: 28px;
+            animation: spin 1s linear infinite; margin: 15px auto;
+        }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div class="header-bar">
+        <div class="header-title">
+            <h1>🏛️ راصد الآثار السورية</h1>
+            <p>اضغط على أي نقطة في الخريطة لكشف تاريخها</p>
+        </div>
+        <div class="header-actions">
+            <button class="btn-icon" onclick="locateUser()">📍 موقعي</button>
+            <button class="btn-icon" onclick="openSettings()">⚙️ المفتاح</button>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <div id="infoDrawer" class="info-drawer">
+        <div class="drawer-header">
+            <h2 id="siteTitle">تحليل الموقع الأثري</h2>
+            <button class="close-btn" onclick="closeDrawer()">×</button>
+        </div>
+        <div id="coordsBadge" class="coords-badge"></div>
+        <div id="siteContent" class="content-box"></div>
+    </div>
+
+    <div id="settingsModal" class="modal">
+        <div class="modal-content">
+            <h3>🔑 إعداد الذكاء الاصطناعي (Gemini)</h3>
+            <p style="font-size:0.82rem; color:#ccc;">أدخل مفتاح Google Gemini API لتفعيل التحليل التاريخي التلقائي لأي إحداثيات تضغط عليها:</p>
+            <input type="password" id="apiKeyInput" placeholder="AIzaSy...">
+            <button class="btn-save" onclick="saveApiKey()">حفظ المفتاح</button>
+            <button class="btn-icon" style="width:100%; margin-top:8px;" onclick="closeSettings()">إغلاق</button>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const map = L.map('map', { zoomControl: false }).setView([35.0, 38.5], 7);
+
+        const streets = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            attribution: '© Esri Satellite'
+        });
+
+        L.control.layers(
+            { "خريطة طرق": streets, "قمر صناعي (كشف التضاريس)": satellite },
+            null,
+            { position: 'bottomleft' }
+        ).addTo(map);
+
+        const knownSites = [
+            { name: "قلعة مصياف", lat: 35.0658, lng: 36.3431, era: "بيزنطي / إسلامي / إسماعيلي", desc: "حصن استراتيجي يقع على تلة صخرية في مصياف، لعب دوراً محورياً في العصور الوسطى ورممه الظاهر بيبرس." },
+            { name: "تدمر (بالميرا)", lat: 34.5506, lng: 38.2689, era: "تدمرية / رومانية", desc: "عروس البادية السورية، اشتهرت بأعمدتها، مسرحها الروماني، معبد بل، ومملكة زنوبيا." },
+            { name: "أوغاريت (رأس شمرا)", lat: 35.6019, lng: 35.7856, era: "العصر البرونزي", desc: "مهد الأبجدية الأولى في التاريخ (الأبجدية الأوغاريتية المسمارية) ومركز تجاري بحري عريق قرب اللاذقية." },
+            { name: "قلعة حلب", lat: 36.1992, lng: 37.1625, era: "حثي / يوناني / أيوبي", desc: "أحد أقدم وأكبر القلاع في العالم، تتربع على تل أثري يعود للألف الثالث قبل الميلاد." },
+            { name: "بصرى الشام", lat: 32.5178, lng: 36.4819, era: "نبطي / روماني / إسلامي", desc: "تضم المدرج الروماني الأكثر اكتمالاً في العالم والمبني من الحجر البازلتي الأسود." },
+            { name: "مملكة إيبلا (تل مرديخ)", lat: 35.7981, lng: 36.7986, era: "الألف الثالث ق.م", desc: "إحدى أقدم الممالك السورية، اكتُشف فيها أرشيف يضم آلاف الرقم المسمارية." },
+            { name: "أفاميا", lat: 35.4192, lng: 36.3983, era: "سلوقي / روماني / بيزنطي", desc: "تشتهر بشارعها المستقيم ذي الأعمدة الحلزونية الممتد بطول يقارب 2 كم في سهل الغاب." },
+            { name: "قلعة الحصن", lat: 34.7569, lng: 36.2947, era: "صليبي / مملوكي", desc: "من أهم قلاع العصور الوسطى المحفوظة في العالم، تقع غرب حمص وتشرف على ممر حمص." },
+            { name: "مملكة ماري (تل الحريري)", lat: 34.5494, lng: 40.8900, era: "الألف الثالث ق.م", desc: "حاضرة حضارية كبرى على نهر الفرات اشتهرت بقصر زمري ليم الملكي." },
+            { name: "المدن المنسية (الكتلة الكلسية)", lat: 36.3333, lng: 36.8333, era: "بيزنطي (القرن 1-7 م)", desc: "مئات القرى الأثرية والكنائس والأديرة الحجرية المنتشرة في جبال شمال غرب سوريا مثل كنيسة القديس سمعان." }
+        ];
+
+        const goldIcon = L.divIcon({
+            html: '<div style="background:#d4af37; width:14px; height:14px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 10px #d4af37;"></div>',
+            className: '',
+            iconSize: [14, 14]
+        });
+
+        knownSites.forEach(site => {
+            L.marker([site.lat, site.lng], { icon: goldIcon })
+             .addTo(map)
+             .on('click', (e) => {
+                 L.DomEvent.stopPropagation(e);
+                 showKnownSite(site);
+             });
+        });
+
+        let clickMarker = null;
+
+        map.on('click', async function(e) {
+            const { lat, lng } = e.latlng;
+            if (clickMarker) map.removeLayer(clickMarker);
+            clickMarker = L.marker([lat, lng]).addTo(map);
+
+            openDrawer("جاري المسح التاريخي والأثري...", lat, lng, '<div class="loader"></div><p style="text-align:center;">يتم تحليل التضاريس والسجلات التاريخية للنقطة المحددة...</p>');
+            await analyzeLocationWithAI(lat, lng);
+        });
+
+        function showKnownSite(site) {
+            const html = `
+                <span class="tag">الحقبة: ${site.era}</span>
+                <h3 style="margin:10px 0 6px;">نبذة أثرية</h3>
+                <p>${site.desc}</p>
+                <p style="margin-top:12px; font-size:0.82rem; color:#d4af37;">💡 اضغط على أي نقطة مجاورة لتحليل محيطها بالذكاء الاصطناعي.</p>
+            `;
+            openDrawer(site.name, site.lat, site.lng, html);
+        }
+
+        async function analyzeLocationWithAI(lat, lng) {
+            const apiKey = localStorage.getItem('gemini_archaeology_key');
+            if (!apiKey) {
+                document.getElementById('siteTitle').innerText = "نقطة جغرافية محددة";
+                document.getElementById('siteContent').innerHTML = `
+                    <p>للحصول على تحليل أثري وتاريخي مفصل لأي إحداثيات تضغط عليها في سوريا، يرجى إضافة مفتاح <strong>Gemini API</strong> من زر (⚙️ المفتاح) في الأعلى.</p>
+                    <p style="margin-top:10px; color:#ccc; font-size:0.85rem;">يمكنك أيضاً الضغط على النقاط الذهبية المعروضة على الخريطة لتصفح المواقع المدمجة حالياً.</p>
+                `;
+                return;
+            }
+
+            const prompt = `أنت خبير في الآثار والتاريخ السوري. المستخدم ضغط على النقطة الجغرافية ذات الإحداثيات: خط عرض ${lat.toFixed(5)}، خط طول ${lng.toFixed(5)}.
+قدم تقريراً علمياً منظماً ومختصراً باللغة العربية يشمل:
+1. المنطقة الجغرافية والتاريخية التي تقع فيها هذه الإحداثيات (اسم القرية/المدينة/الجبل أو الوادي الأقرب).
+2. المواقع الأثرية أو التلال أو القلاع القريبة جداً من هذه النقطة.
+3. الحضارات والعصور التي تعاقبت على هذه البقعة تحديداً (مثل الآرامية، الرومانية، البيزنطية، الإسلامية، إلخ).
+4. الطبيعة الأثرية للمنطقة (مغاور، تلال أثرية، طرق تجارية قديمة، أو معالم معمارية).
+اجعل الإجابة دقيقة وواضحة ومقسمة بعناوين قصيرة.`;
+
+            const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+            let lastError = "";
+
+            for (const modelName of modelsToTry) {
+                try {
+                    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }]
+                        })
+                    });
+
+                    const data = await response.json();
+
+                    if (data.error) {
+                        lastError = data.error.message || "خطأ من الخادم";
+                        if (lastError.includes("no longer available") || lastError.includes("not found") || response.status === 404 || response.status === 400) {
+                            continue;
+                        }
+                        throw new Error(lastError);
+                    }
+
+                    if (data.candidates && data.candidates[0] && data.candidates[0].content) {
+                        let text = data.candidates[0].content.parts[0].text;
+                        text = text
+                            .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                            .replace(/\n/g, '<br>');
+                        document.getElementById('siteTitle').innerText = "التقرير الأثري للموقع";
+                        document.getElementById('siteContent').innerHTML = text;
+                        return;
+                    }
+                } catch (err) {
+                    lastError = err.message;
+                }
+            }
+
+            document.getElementById('siteTitle').innerText = "تعذر الاتصال بالتحليل الذكي";
+            document.getElementById('siteContent').innerHTML = `<p style="color:#ff8a80;">السبب: ${lastError}. تأكد من اتصال الإنترنت وصحة مفتاح API المدخل.</p>`;
+        }
+
+        function openDrawer(title, lat, lng, htmlContent) {
+            document.getElementById('siteTitle').innerText = title;
+            document.getElementById('coordsBadge').innerText = `الإحداثيات: ${lat.toFixed(5)}° N , ${lng.toFixed(5)}° E`;
+            document.getElementById('siteContent').innerHTML = htmlContent;
+            document.getElementById('infoDrawer').classList.add('open');
+        }
+
+        function closeDrawer() {
+            document.getElementById('infoDrawer').classList.remove('open');
+        }
+
+        function openSettings() {
+            document.getElementById('apiKeyInput').value = localStorage.getItem('gemini_archaeology_key') || '';
+            document.getElementById('settingsModal').classList.add('show');
+        }
+
+        function closeSettings() {
+            document.getElementById('settingsModal').classList.remove('show');
+        }
+
+        function saveApiKey() {
+            const key = document.getElementById('apiKeyInput').value.trim();
+            localStorage.setItem('gemini_archaeology_key', key);
+            closeSettings();
+            alert("تم حفظ المفتاح بنجاح!");
+        }
+
+        function locateUser() {
+            if (!navigator.geolocation) return alert("المتصفح لا يدعم تحديد الموقع");
+            navigator.geolocation.getCurrentPosition(pos => {
+                const { latitude, longitude } = pos.coords;
+                map.setView([latitude, longitude], 14);
+                map.fire('click', { latlng: { lat: latitude, lng: longitude } });
+            }, () => alert("تعذر الوصول لموقعك الحالي، تأكد من تفعيل GPS"));
+        }
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(() => {});
+        }
+    </script>
+</body>
+</html>
